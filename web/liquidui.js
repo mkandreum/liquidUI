@@ -170,14 +170,31 @@
   }
 
   /** Pulsación larga: llama a `fire(e)` si el dedo se queda quieto `ms`. Devuelve una función para quitarla. */
-  function longPress(target, ms, fire, { slop = 10 } = {}) {
+  /* Último scroll de la página (de cualquier contenedor): un toque que llega con la página aún moviéndose es para
+     frenarla, no para abrir nada. */
+  let lastScroll = 0;
+  if (typeof window !== 'undefined') window.addEventListener('scroll', () => { lastScroll = performance.now(); }, { capture: true, passive: true });
+
+  /**
+   * Pulsación larga. En táctil se cancela en cuanto el dedo se mueve, la página hace scroll o el navegador se
+   * queda el gesto (pointercancel), y se ignora si el toque solo frena un scroll con inercia.
+   */
+  function longPress(target, ms, fire, { slop = 8 } = {}) {
+    if (!(ms > 0)) ms = 380;
     let t = 0, sx = 0, sy = 0, id = null;
-    const cancel = () => { clearTimeout(t); id = null; };
+    const cancel = () => { clearTimeout(t); id = null; window.removeEventListener('scroll', cancel, true); };
     const down = (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.pointerType !== 'mouse' && performance.now() - lastScroll < 250) return;
       id = e.pointerId; sx = e.clientX; sy = e.clientY;
       clearTimeout(t);
-      t = setTimeout(() => { if (id !== null) { id = null; fire(e); } }, ms);
+      window.addEventListener('scroll', cancel, { capture: true, passive: true });
+      t = setTimeout(() => {
+        if (id === null) return;
+        const still = performance.now() - lastScroll > ms - 50;
+        cancel();
+        if (still) fire(e);
+      }, e.pointerType === 'mouse' ? ms : Math.max(ms, 500));
     };
     const mv = (e) => { if (e.pointerId === id && Math.hypot(e.clientX - sx, e.clientY - sy) > slop) cancel(); };
     target.addEventListener('pointerdown', down);
@@ -185,8 +202,10 @@
     ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => target.addEventListener(ev, cancel));
     const ctx = (e) => e.preventDefault();
     target.addEventListener('contextmenu', ctx);
+    target.classList.add('lui-lp');
     return () => {
       cancel();
+      target.classList.remove('lui-lp');
       target.removeEventListener('pointerdown', down);
       target.removeEventListener('pointermove', mv);
       ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => target.removeEventListener(ev, cancel));
@@ -245,7 +264,7 @@
       this.clone = el('div', 'lui-seg-row lui-seg-clone', this.lensC);
       this.items.forEach((it, i) => this.clone.appendChild(make(it, i, false)));
       this.hit = el('div', 'lui-seg-hit', host);
-      this.mag = support.refraction ? new MagnifyFilter() : null;
+      this.mag = support.content ? new MagnifyFilter() : null;
       this.x = new Anim(0, 0.25);
       this.press = new Anim(0);
       this.dragging = false;
@@ -298,9 +317,12 @@
       put(this.lens, 'transform', `translate(${f2(lx)},${f2(ly)})`);
       if (this.mag) { this.mag.build(segW * 1.15, segH * 1.35, { zoom: 1.12, band: 8, amount: 10 }); this.mag.update(lw, lh, p); }
       paintLens(this.lens, this.mag, p, { fill: alphaOf(this.cAccent, this.cAccent[3] * (1 - 0.82 * p)), blur: 3 });
-      put(this.lensC, 'filter', this.mag && support.refraction && p > 0.002 ? `url(#${this.mag.id})` : 'none');
+      put(this.lensC, 'filter', this.mag && support.content && p > 0.002 ? `url(#${this.mag.id})` : 'none');
       put(this.clone, 'color', css(mix(this.cOn, this.cAccent, p)));
-      put(this.clone, 'transform', `translate(${f2(pad - lx)},${f2(pad - ly)})`);
+      // Sin filtros SVG (Safari): aumento ×1,12 del contenido con CSS, centrado en la lente
+      const cssZoom = this.mag ? 1 : 1 + 0.12 * p;
+      if (cssZoom !== 1) put(this.clone, 'transformOrigin', `${f2(lx - pad + lw / 2)} ${f2(ly - pad + lh / 2)}`);
+      put(this.clone, 'transform', `translate(${f2(pad - lx)},${f2(pad - ly)})${cssZoom === 1 ? '' : ` scale(${cssZoom.toFixed(4)})`}`);
       put(this.hit, 'width', f2(segW)); put(this.hit, 'height', f2(segH));
       put(this.hit, 'transform', `translate(${f2(pad + this.x.value - segW / 2)},${f2(pad)})`);
     }
@@ -327,7 +349,7 @@
       if (o.label) host.setAttribute('aria-label', o.label);
       this.track = el('span', 'lui-tg-track', host);
       this.thumb = el('span', 'lbw-lens lui-tg-thumb', host);
-      this.mag = support.refraction ? new MagnifyFilter() : null;
+      this.mag = support.content ? new MagnifyFilter() : null;
       this.pos = new Anim(this.checked ? 1 : 0);
       this.press = new Anim(0);
       this.sx = new Anim(1); this.sy = new Anim(1);
@@ -411,7 +433,7 @@
       this.bubble = el('div', 'lbw-glass lui-sl-bubble', host);
       this.bubbleTxt = el('span', '', this.bubble);
       C.paintGlass(this.bubble, style(o.glass), null);
-      this.mag = support.refraction ? new MagnifyFilter() : null;
+      this.mag = support.content ? new MagnifyFilter() : null;
       this.value = this._snap(o.value);
       this.f = new Anim(this._frac(this.value), 0.0005);
       this.press = new Anim(0);
@@ -565,6 +587,7 @@
       this.drops.push(drop);
       a.animateTo(1, spring(0.7, 220)).then(() => { d.remove(); this.drops = this.drops.filter((x) => x !== drop); });
     }
+    destroy() { super.destroy(); this.txt.remove(); this.drops.forEach(({ d }) => d.remove()); this.drops = []; put(this.node, 'transform', ''); }
     render() {
       const s = Math.max(0, this.scale.value), q = this.squash.value;
       put(this.node, 'transform', s === 1 && q === 1 ? '' : `scale(${(s * q).toFixed(4)},${(s * (2 - q)).toFixed(4)})`);
@@ -670,7 +693,7 @@
         lab.textContent = it.label;
         C.paintGlass(lab, style(o.glass), null);
         const t = new Anim(0, 0.002), hov = new Anim(0);
-        const mag = support.refraction ? new MagnifyFilter() : null;
+        const mag = support.content ? new MagnifyFilter() : null;
         return { it, b, lab, t, hov, mag };
       });
       this.s = style(o.glass);
@@ -770,7 +793,7 @@
       this.lens = el('div', 'lbw-lens lui-chart-lens', document.body);
       this.bubble = el('div', 'lbw-glass lui-chart-bubble', document.body);
       C.paintGlass(this.bubble, style(o.glass), null);
-      this.mag = support.refraction ? new MagnifyFilter() : null;
+      this.mag = support.content ? new MagnifyFilter() : null;
       this.x = new Anim(0, 0.2); this.y = new Anim(0, 0.2); this.p = new Anim(0);
       this.active = false;
       this._unlp = longPress(container, o.hold, (e) => { this.active = true; this._at(e, true); this.p.animateTo(1, spring(0.6, 380)); haptic(10); });
@@ -901,6 +924,8 @@
   class ContextMenu {
     constructor(target, o) {
       this.o = o = Object.assign({ items: [], hold: 380 }, o);
+      // `hold: undefined` (p. ej. desde el adaptador de React) no debe pisar los 380 ms: con NaN el menú se abría al tocar
+      if (!(o.hold > 0)) o.hold = 380;
       this.target = target;
       this._unlp = longPress(target, o.hold, () => this.open());
     }

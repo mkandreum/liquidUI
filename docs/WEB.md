@@ -193,7 +193,7 @@ Ajustes: los mismos de [PORTAR.md §9.4](PORTAR.md#94-cómo-ajustarlo), en `liqu
 |---|---|---|
 | La barra aparece arriba o a todo el ancho | una hoja de estilos con `position` en `.lbw` gana a la del contenedor | `liquidbar.css` usa `:where(.lbw)`; no pongas `position` en `.lbw`, ponla en tu contenedor |
 | El cristal no refracta la página, solo un color plano | un antepasado tiene `opacity`, `filter`, `clip-path`, `mask`… (es su *backdrop root*) | saca la barra a un contenedor sin esas propiedades |
-| Sin canto refractado | Safari/Firefox | es lo esperado (equivale al `fallback` nativo) |
+| Sin canto refractado | Safari/Firefox | es lo esperado: sin `backdrop-filter: url()` el cristal usa un desenfoque más fuerte (22, saturación 1,8) y un brillo de canto (`.lbw-norefr`), y las lentes amplían su contenido con un `scale` de CSS |
 | La lente vuelve a pestañas intermedias al tocar una lejana | el scroll-spy se adelanta | bloqueo del apartado «Webs de una sola página» |
 | Animaciones a saltos en la vista móvil del panel de Claude | el panel limita los fotogramas al emular móvil | probar a tamaño normal o en un móvil real |
 
@@ -254,5 +254,5 @@ Al cambiar la librería: sube `version` (al final de `liquidbar.js`) y la línea
    - mantener y arrastrar la lente: crece, arcoíris en el canto, iconos ampliados; al soltar se asienta en la más cercana y llama a `onSelect`;
    - bajar 50 px: se pliega en dos círculos con rebote; subir: se abre; tocar el círculo izquierdo la abre;
    - la acción responde en su círculo.
-3. En Safari: se ve el cristal desenfocado sin canto y todo lo demás funciona.
+3. En Safari (iOS): cristal esmerilado con brillo de canto, lentes que amplían con CSS, menú, abanico, isla, hojas e insignias funcionando.
 4. Teclado: Tab recorre las pestañas, Intro selecciona, el foco abre la barra plegada.
